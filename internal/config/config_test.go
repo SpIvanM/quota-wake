@@ -45,12 +45,23 @@ func TestDefaultConfigAndMarshal(t *testing.T) {
 		"schedule.daily_at",
 		"enabled",
 		"prompt",
+		"auto_update",
 		"quota-wake schedule sync",
+		"quota-wake self-update",
 		"quota-wake run --dry-run",
 	} {
 		if !strings.Contains(cfg.AgentInstructions, needle) {
 			t.Errorf("AgentInstructions missing %q", needle)
 		}
+	}
+	if !cfg.AutoUpdateEnabled() {
+		t.Fatal("expected AutoUpdateEnabled() true by default")
+	}
+	if got := cfg.EffectiveAutoUpdateRepo(); got != DefaultAutoUpdateRepo {
+		t.Fatalf("got auto_update.repo %q, want %q", got, DefaultAutoUpdateRepo)
+	}
+	if got := cfg.EffectiveAutoUpdateInterval(); got != 24*time.Hour {
+		t.Fatalf("got auto_update.check_interval %v, want 24h", got)
 	}
 
 	if err := Validate(cfg); err != nil {
@@ -160,6 +171,15 @@ func TestValidateRejectsInvalidConfigs(t *testing.T) {
 		{"bad check_interval", func(c *Config) {
 			c.Targets[0].CheckInterval = "-1h"
 		}},
+		{"bad auto_update repo missing slash", func(c *Config) {
+			c.AutoUpdate.Repo = "quota-wake"
+		}},
+		{"bad auto_update repo empty owner", func(c *Config) {
+			c.AutoUpdate.Repo = "/quota-wake"
+		}},
+		{"bad auto_update check_interval", func(c *Config) {
+			c.AutoUpdate.CheckInterval = "0s"
+		}},
 	}
 
 	for _, tc := range cases {
@@ -215,5 +235,62 @@ func TestTargetEffectiveOverrides(t *testing.T) {
 	}
 	if got := cfg.EffectivePrompt(cfg.Targets[0]); got != "Say hi" {
 		t.Fatalf("got %q, want %q", got, "Say hi")
+	}
+}
+
+func TestAutoUpdateLoadDefaultsAndExplicitDisable(t *testing.T) {
+	dir := t.TempDir()
+	legacyPath := filepath.Join(dir, "legacy.yaml")
+	legacyYAML := `version: 1
+schedule:
+  daily_at: "09:00"
+warmup:
+  prompt: "hi"
+targets: []
+`
+	if err := os.WriteFile(legacyPath, []byte(legacyYAML), 0o600); err != nil {
+		t.Fatalf("WriteFile legacy: %v", err)
+	}
+	legacyCfg, err := Load(legacyPath)
+	if err != nil {
+		t.Fatalf("Load legacy: %v", err)
+	}
+	if !legacyCfg.AutoUpdateEnabled() {
+		t.Fatal("expected omitted auto_update.enabled to default true")
+	}
+	if legacyCfg.EffectiveAutoUpdateRepo() != DefaultAutoUpdateRepo {
+		t.Fatalf("got repo %q, want %q", legacyCfg.EffectiveAutoUpdateRepo(), DefaultAutoUpdateRepo)
+	}
+	if legacyCfg.EffectiveAutoUpdateInterval() != 24*time.Hour {
+		t.Fatalf("got interval %v, want 24h", legacyCfg.EffectiveAutoUpdateInterval())
+	}
+
+	disabledPath := filepath.Join(dir, "disabled.yaml")
+	disabledYAML := `version: 1
+schedule:
+  daily_at: "09:00"
+warmup:
+  prompt: "hi"
+auto_update:
+  enabled: false
+  repo: "example/custom"
+  check_interval: "12h"
+targets: []
+`
+	if err := os.WriteFile(disabledPath, []byte(disabledYAML), 0o600); err != nil {
+		t.Fatalf("WriteFile disabled: %v", err)
+	}
+	disabledCfg, err := Load(disabledPath)
+	if err != nil {
+		t.Fatalf("Load disabled: %v", err)
+	}
+	if disabledCfg.AutoUpdateEnabled() {
+		t.Fatal("expected explicit auto_update.enabled=false to stay false")
+	}
+	if disabledCfg.EffectiveAutoUpdateRepo() != "example/custom" {
+		t.Fatalf("got repo %q", disabledCfg.EffectiveAutoUpdateRepo())
+	}
+	if disabledCfg.EffectiveAutoUpdateInterval() != 12*time.Hour {
+		t.Fatalf("got interval %v, want 12h", disabledCfg.EffectiveAutoUpdateInterval())
 	}
 }

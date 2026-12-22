@@ -261,6 +261,60 @@ func TestDeduplicateTargets(t *testing.T) {
 	}
 }
 
+func TestScanUnixFindsCodexUnderNVMWithoutPATH(t *testing.T) {
+	fs := newFakeFS()
+	home := "/home/ivanm"
+
+	fs.dirs[filepath.Join(home, ".nvm/versions/node")] = []string{"v18.20.0", "v22.12.0", "v9.9.0"}
+	fs.files[filepath.Join(home, ".nvm/versions/node/v18.20.0/bin/codex")] = "exec"
+	fs.files[filepath.Join(home, ".nvm/versions/node/v22.12.0/bin/codex")] = "exec"
+	fs.files[filepath.Join(home, ".nvm/versions/node/v9.9.0/bin/codex")] = "exec"
+
+	fs.dirs["/home"] = []string{"ivanm", "h"}
+	fs.dirs["/home/h/.nvm/versions/node"] = []string{"v20.11.0"}
+	fs.files["/home/h/.nvm/versions/node/v20.11.0/bin/codex"] = "exec"
+
+	opts := Options{
+		GOOS:        "linux",
+		IsWSL:       true,
+		IsWSLSet:    true,
+		CurrentUser: "ivanm",
+		HomeDir:     home,
+		FS:          fs,
+		LookPath: func(string) (string, error) {
+			return "", os.ErrNotExist
+		},
+	}
+
+	targets, err := Scan(context.Background(), opts)
+	if err != nil {
+		t.Fatalf("Scan: %v", err)
+	}
+
+	byID := map[string]config.TargetConfig{}
+	for _, tgt := range targets {
+		byID[tgt.ID] = tgt
+	}
+
+	localCodex, ok := byID["codex"]
+	if !ok {
+		t.Fatalf("expected local codex from nvm, got %+v", targets)
+	}
+	wantLocal := filepath.Join(home, ".nvm/versions/node/v22.12.0/bin/codex")
+	if localCodex.Binary != wantLocal {
+		t.Fatalf("local codex binary = %q, want %q", localCodex.Binary, wantLocal)
+	}
+
+	hCodex, ok := byID["codex-h"]
+	if !ok {
+		t.Fatalf("expected sudo codex-h from nvm, got %+v", targets)
+	}
+	wantH := "/home/h/.nvm/versions/node/v20.11.0/bin/codex"
+	if hCodex.Binary != wantH || hCodex.Env != config.EnvSudo || hCodex.User != "h" {
+		t.Fatalf("unexpected codex-h: %+v", hCodex)
+	}
+}
+
 func keys(m map[string]config.TargetConfig) []string {
 	out := make([]string, 0, len(m))
 	for k := range m {
