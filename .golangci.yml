@@ -1,0 +1,23 @@
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - errcheck
+    - exhaustive
+    - nilerr
+    - govet
+    - gosec
+    - revive
+  settings:
+    exhaustive:
+      default-signifies-exhaustive: false
+    gosec:
+      excludes:
+        - G204
+        - G304
+
+formatters:
+  enable:
+    - gofmt
+    - goimports

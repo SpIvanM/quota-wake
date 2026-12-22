@@ -1,0 +1,25 @@
+# Binaries & build artifacts
+/quota-wake
+/quota-wake.exe
+/dist/
+/bin/
+*.exe
+*.test
+*.out
+
+# Coverage
+coverage.txt
+*.cov
+
+# Runtime state & secrets
+config.yaml
+state.json
+run.lock
+auth.json
+*.log
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
