@@ -118,7 +118,7 @@ targets:
 | `quota-wake init` | Scan environment and generate `config.yaml` with `agent_instructions` |
 | `quota-wake status` | Show live quota status without triggering warmups |
 | `quota-wake run` | Check quotas sequentially and warm up targets strictly at 100% |
-| `quota-wake schedule` | Install, sync, inspect, or remove the OS scheduler (`systemd`, `cron`, `schtasks`) |
+| `quota-wake schedule` | Sync, inspect, or uninstall the OS scheduler (`systemd`, `cron`, `launchd`, `schtasks`) |
 | `quota-wake self-update` | Update the binary from GitHub Releases with SHA-256 verification |
 | `quota-wake help-agent` | Print concise instructions for AI coding agents managing `quota-wake` |
 | `quota-wake version` | Print version information |

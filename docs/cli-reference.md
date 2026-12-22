@@ -11,8 +11,15 @@ Usage: quota-wake <command> [flags]
 One-step onboarding command invoked automatically by `install.sh` and `install.ps1`. Scans the environment, writes `config.yaml` with embedded `agent_instructions` (unless already present), and installs/syncs the OS scheduler.
 
 ```sh
-quota-wake setup [--config <path>] [--dry-run] [--force]
+quota-wake setup [--config <path>] [--force] [--keep-config] [--dry-run]
 ```
+
+| Flag | Default | Description |
+| :--- | :--- | :--- |
+| `--config` | OS default | Explicit path to `config.yaml`. |
+| `--force` | `false` | Overwrite an existing `config.yaml`. |
+| `--keep-config` | `false` | Keep existing `config.yaml` and only sync the scheduler. |
+| `--dry-run` | `false` | Preview config and scheduler actions without mutating the system. |
 
 ---
 
@@ -85,18 +92,23 @@ quota-wake run [--config <path>] [--dry-run] [--force] [--target <id>] [--json]
 Idempotently manages the system scheduler based on `schedule.daily_at` or `schedule.interval` in `config.yaml`:
 
 - **Linux / WSL:** `systemd` user timer (with `cron` fallback when systemd is unavailable).
+- **macOS:** `launchd` LaunchAgent.
 - **Windows:** Task Scheduler (`schtasks`).
 
 ```sh
-quota-wake schedule <install|sync|status|remove> [--config <path>]
+quota-wake schedule <sync|status|uninstall> [--config <path>] [--dry-run]
 ```
 
 | Subcommand | Description |
 | :--- | :--- |
-| `install` | Install or enable the scheduled job. |
-| `sync` | Re-apply `schedule.daily_at` / `schedule.interval` from `config.yaml`. |
+| `sync` | Install or re-apply `schedule.daily_at` / `schedule.interval` from `config.yaml`. |
 | `status` | Show whether the scheduled job is active. |
-| `remove` | Disable and remove the scheduled job. |
+| `uninstall` | Disable and remove the scheduled job. |
+
+| Flag | Default | Description |
+| :--- | :--- | :--- |
+| `--config` | OS default | Explicit path to `config.yaml`. |
+| `--dry-run` | `false` | Preview scheduler changes without mutating the OS. |
 
 ---
 
@@ -105,12 +117,15 @@ quota-wake schedule <install|sync|status|remove> [--config <path>]
 Checks GitHub Releases for a newer version of `quota-wake`, verifies the SHA-256 checksum against `checksums.txt`, and atomically replaces the current binary.
 
 ```sh
-quota-wake self-update [--check]
+quota-wake self-update [--config <path>] [--check] [--version <tag>] [--repo <owner/repo>]
 ```
 
 | Flag | Default | Description |
 | :--- | :--- | :--- |
+| `--config` | OS default | Explicit path to `config.yaml` (used to read `auto_update.repo`). |
 | `--check` | `false` | Only check whether an update is available without installing it. |
+| `--version` | `""` | Install a specific release tag (e.g. `v0.2.0`). |
+| `--repo` | `auto_update.repo` | Override the GitHub `owner/repo` source. |
 
 ---
 
