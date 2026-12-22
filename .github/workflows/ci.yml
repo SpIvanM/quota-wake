@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+
+jobs:
+  test-and-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Run tests with race detector
+        run: go test -race ./...
+
+      - name: Run go vet
+        run: go vet ./...
+
+      - name: Run golangci-lint
+        uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.15.0
+
+      - name: Cross-compile check
+        run: |
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /tmp/quota-wake-linux-amd64 ./cmd/quota-wake
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o /tmp/quota-wake-windows-amd64.exe ./cmd/quota-wake
+          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -o /tmp/quota-wake-darwin-arm64 ./cmd/quota-wake

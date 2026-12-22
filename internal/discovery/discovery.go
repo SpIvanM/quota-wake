@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/SpIvanM/quota-wake/internal/config"
@@ -221,7 +222,11 @@ func scanUnixLocal(o Options) []config.TargetConfig {
 		}
 	}
 
-	if codexBin := findUnixBinary(o, "codex", searchDirs); codexBin != "" {
+	codexBin := findUnixBinary(o, "codex", searchDirs)
+	if codexBin == "" {
+		codexBin = findNVMBinary(o, o.HomeDir, "codex")
+	}
+	if codexBin != "" {
 		out = append(out, config.TargetConfig{
 			ID:            "codex",
 			Provider:      config.ProviderCodex,
@@ -302,7 +307,10 @@ func scanUnixOtherUsers(o Options) []config.TargetConfig {
 		}
 
 		codexCand := filepath.Join(binDir, "codex")
-		if o.FS.IsExecutable(codexCand) {
+		if !o.FS.IsExecutable(codexCand) {
+			codexCand = findNVMBinary(o, userHome, "codex")
+		}
+		if codexCand != "" {
 			out = append(out, config.TargetConfig{
 				ID:            fmt.Sprintf("codex-%s", sanitizeSlug(uname)),
 				Provider:      config.ProviderCodex,
@@ -465,6 +473,57 @@ func findUnixBinary(o Options, name string, searchDirs []string) string {
 	return ""
 }
 
+func findNVMBinary(o Options, homeDir, name string) string {
+	if homeDir == "" {
+		return ""
+	}
+	nodeRoot := filepath.Join(homeDir, ".nvm", "versions", "node")
+	versions, err := o.FS.ReadDir(nodeRoot)
+	if err != nil || len(versions) == 0 {
+		return ""
+	}
+	sorted := make([]string, len(versions))
+	copy(sorted, versions)
+	sort.Slice(sorted, func(i, j int) bool {
+		return compareVersionDesc(sorted[i], sorted[j])
+	})
+	for _, ver := range sorted {
+		cand := filepath.Join(nodeRoot, ver, "bin", name)
+		if o.FS.IsExecutable(cand) {
+			return cand
+		}
+	}
+	return ""
+}
+
+func compareVersionDesc(a, b string) bool {
+	pa := parseVersionParts(a)
+	pb := parseVersionParts(b)
+	for i := 0; i < len(pa) && i < len(pb); i++ {
+		if pa[i] != pb[i] {
+			return pa[i] > pb[i]
+		}
+	}
+	if len(pa) != len(pb) {
+		return len(pa) > len(pb)
+	}
+	return a > b
+}
+
+func parseVersionParts(raw string) []int {
+	s := strings.TrimPrefix(strings.TrimSpace(raw), "v")
+	fields := strings.Split(s, ".")
+	parts := make([]int, 0, len(fields))
+	for _, f := range fields {
+		n, err := strconv.Atoi(f)
+		if err != nil {
+			break
+		}
+		parts = append(parts, n)
+	}
+	return parts
+}
+
 func isWSLMountPath(path string) bool {
 	return len(path) >= 7 && strings.HasPrefix(path, "/mnt/") && path[5] >= 'a' && path[5] <= 'z' && path[6] == '/'
 }
@@ -546,7 +605,7 @@ func defaultListWSLDistros(ctx context.Context) ([]string, error) {
 }
 
 func defaultProbeWSLUsers(ctx context.Context, distro string) ([]WSLUserProbe, error) {
-	script := `for d in /home/*; do [ -d "$d" ] || continue; u=$(basename "$d"); for b in "$d/.local/bin/agy" "$d/.local/bin/agy-"[0-9] "$d/.local/bin/codex"; do [ -x "$b" ] && echo "$u|$b"; done; done`
+	script := `for d in /home/*; do [ -d "$d" ] || continue; u=$(basename "$d"); for b in "$d/.local/bin/agy" "$d/.local/bin/agy-"[0-9] "$d/.local/bin/codex" "$d"/.nvm/versions/node/*/bin/codex; do [ -x "$b" ] && echo "$u|$b"; done; done`
 	cmd := exec.CommandContext(ctx, "wsl.exe", "-d", distro, "--", "sh", "-c", script)
 	raw, err := cmd.Output()
 	if err != nil {
