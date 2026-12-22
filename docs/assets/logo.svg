@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="quota-wake logo">
+  <title>quota-wake</title>
+  <defs>
+    <linearGradient id="qw-ring" x1="16" y1="16" x2="112" y2="112" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6366f1"/>
+      <stop offset="50%" stop-color="#06b6d4"/>
+      <stop offset="100%" stop-color="#10b981"/>
+    </linearGradient>
+    <linearGradient id="qw-bolt" x1="50" y1="30" x2="78" y2="98" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fbbf24"/>
+      <stop offset="55%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#ea580c"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Alarm clock bell ears -->
+  <path d="M22 33 A14 14 0 0 1 40 16" fill="none" stroke="url(#qw-ring)" stroke-width="7.5" stroke-linecap="round"/>
+  <path d="M88 16 A14 14 0 0 1 106 33" fill="none" stroke="url(#qw-ring)" stroke-width="7.5" stroke-linecap="round"/>
+
+  <!-- Alarm clock subtle feet -->
+  <line x1="36" y1="106" x2="29" y2="115" stroke="url(#qw-ring)" stroke-width="6.5" stroke-linecap="round"/>
+  <line x1="92" y1="106" x2="99" y2="115" stroke="url(#qw-ring)" stroke-width="6.5" stroke-linecap="round"/>
+
+  <!-- Outer full-quota progress ring (360° representation) -->
+  <circle cx="64" cy="66" r="44" fill="none" stroke="url(#qw-ring)" stroke-width="9" stroke-linecap="round"/>
+
+  <!-- Inner cardinal timer ticks -->
+  <line x1="64" y1="29" x2="64" y2="35" stroke="#06b6d4" stroke-width="3.5" stroke-linecap="round" opacity="0.85"/>
+  <line x1="64" y1="97" x2="64" y2="103" stroke="#10b981" stroke-width="3.5" stroke-linecap="round" opacity="0.85"/>
+  <line x1="27" y1="66" x2="33" y2="66" stroke="#6366f1" stroke-width="3.5" stroke-linecap="round" opacity="0.85"/>
+  <line x1="95" y1="66" x2="101" y2="66" stroke="#06b6d4" stroke-width="3.5" stroke-linecap="round" opacity="0.85"/>
+
+  <!-- Wake spark / lightning bolt -->
+  <path d="M70 36 L44 70 L61 70 L56 96 L84 61 L66 61 Z"
+        fill="url(#qw-bolt)"
+        stroke="#fef3c7"
+        stroke-width="1.5"
+        stroke-linejoin="round"/>
+</svg>
