@@ -26,7 +26,6 @@ theme:
         icon: material/brightness-7
         name: Switch to dark mode
   features:
-    - navigation.instant
     - navigation.tracking
     - navigation.tabs
     - navigation.sections
@@ -39,10 +38,36 @@ theme:
     - content.tabs.link
 
 plugins:
-  - search
+  - search:
+      lang:
+        - en
+        - ru
+  - i18n:
+      docs_structure: suffix
+      fallback_to_default: true
+      reconfigure_material: true
+      reconfigure_search: true
+      languages:
+        - locale: en
+          default: true
+          name: English
+          build: true
+        - locale: ru
+          name: Русский
+          build: true
+          site_name: quota-wake
+          site_description: Единый Go CLI-бинарник для проверки квот AI CLI и минимального прогрева строго при 100%.
+          nav_translations:
+            Overview: Обзор
+            Installation: Установка
+            Configuration: Конфигурация
+            Providers: Провайдеры
+            AI Agent Guide: Руководство для AI-агентов
+            CLI Reference: Справочник CLI
 
 markdown_extensions:
   - admonition
+  - attr_list
   - tables
   - toc:
       permalink: true

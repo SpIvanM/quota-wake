@@ -1,3 +1,7 @@
+<p align="right">
+  <strong>English</strong> | <a href="README.ru.md">Русский</a>
+</p>
+
 <p align="center">
   <img src="docs/assets/logo.svg" alt="quota-wake logo" width="112" height="112">
 </p>
