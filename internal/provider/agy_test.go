@@ -338,3 +338,62 @@ func TestAgyWarmupLocalUsesEmptyTempDir(t *testing.T) {
 		}
 	}
 }
+
+func TestAgyWarmupFallbackOnUnknownFlag(t *testing.T) {
+	attempts := 0
+	mr := &mockRunner{
+		handler: func(_ string, _ []string, _ []string) ([]byte, []byte, error) {
+			attempts++
+			if attempts == 1 {
+				return nil, []byte("flag provided but not defined: -disable-slash-commands"), errors.New("exit status 2")
+			}
+			return []byte("Hello!"), nil, nil
+		},
+	}
+	p := NewAgyProvider(mr, 45*time.Second)
+	res, err := p.Warmup(context.Background(), config.TargetConfig{
+		ID:       "agy-old",
+		Provider: config.ProviderAgy,
+		Env:      config.EnvLocal,
+		Binary:   "agy",
+		Model:    "gemini-4-neon-low",
+	}, "", config.DefaultPrompt)
+	if err != nil {
+		t.Fatalf("expected fallback success, got %v", err)
+	}
+	if !res.Success || attempts != 2 || len(mr.calls) != 2 {
+		t.Fatalf("expected 2 attempts and success, got attempts=%d res=%+v", attempts, res)
+	}
+	fallbackJoined := strings.Join(mr.calls[1].args, " ")
+	for _, want := range []string{"--mode plan", "-p", "--output-format text", "--print-timeout 45s", "--model gemini-4-neon-low"} {
+		if !strings.Contains(fallbackJoined, want) {
+			t.Errorf("expected %q in fallback args %q", want, fallbackJoined)
+		}
+	}
+	for _, unwanted := range []string{"--disable-slash-commands", "--sandbox"} {
+		if strings.Contains(fallbackJoined, unwanted) {
+			t.Errorf("did not expect %q in fallback args %q", unwanted, fallbackJoined)
+		}
+	}
+}
+
+func TestAgyWarmupNoFallbackOnRegularError(t *testing.T) {
+	mr := &mockRunner{
+		handler: func(_ string, _ []string, _ []string) ([]byte, []byte, error) {
+			return nil, []byte("network timeout"), errors.New("exit status 1")
+		},
+	}
+	p := NewAgyProvider(mr, 45*time.Second)
+	_, err := p.Warmup(context.Background(), config.TargetConfig{
+		ID:       "agy-err",
+		Provider: config.ProviderAgy,
+		Env:      config.EnvLocal,
+		Binary:   "agy",
+	}, "", config.DefaultPrompt)
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+	if len(mr.calls) != 1 {
+		t.Fatalf("expected no retry on non-flag error, got %d calls", len(mr.calls))
+	}
+}

@@ -157,7 +157,16 @@ func (p *CodexProvider) Warmup(ctx context.Context, target config.TargetConfig, 
 	}
 	cliArgs = append(cliArgs, prompt)
 
-	spec := BuildWarmupCommand(target, binary, cliArgs, localDir)
+	spec, err := BuildWarmupCommand(target, binary, cliArgs, localDir)
+	if err != nil {
+		return WarmupResult{
+			TargetID: target.ID,
+			Provider: config.ProviderCodex,
+			Group:    group,
+			Duration: time.Since(start),
+			Error:    err.Error(),
+		}, fmt.Errorf("codex warmup failed for %s: %w", target.ID, err)
+	}
 
 	runCtx := ctx
 	var cancel context.CancelFunc
@@ -167,6 +176,21 @@ func (p *CodexProvider) Warmup(ctx context.Context, target config.TargetConfig, 
 	}
 
 	stdout, stderr, err := runSpec(runCtx, p.Runner, spec)
+	if err != nil && isUnknownFlagError(string(stdout)+"\n"+string(stderr)) {
+		baselineArgs := []string{
+			"exec",
+			"-s", "read-only",
+			"--ephemeral",
+			"--skip-git-repo-check",
+		}
+		if codexCD != "" {
+			baselineArgs = append(baselineArgs, "-C", codexCD)
+		}
+		baselineArgs = append(baselineArgs, prompt)
+		if baselineSpec, buildErr := BuildWarmupCommand(target, binary, baselineArgs, localDir); buildErr == nil {
+			stdout, stderr, err = runSpec(runCtx, p.Runner, baselineSpec)
+		}
+	}
 	duration := time.Since(start)
 	res := WarmupResult{
 		TargetID: target.ID,
@@ -193,7 +217,7 @@ func codexWorkingDir(target config.TargetConfig, localDir string) string {
 		return "."
 	case config.EnvWindows:
 		if runtime.GOOS != "windows" {
-			return "%TEMP%"
+			return toWindowsPath(localDir)
 		}
 		return localDir
 	default:

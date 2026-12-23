@@ -185,8 +185,33 @@ func (p *AgyProvider) Warmup(ctx context.Context, target config.TargetConfig, gr
 	}
 	defer cleanup()
 
-	spec := BuildWarmupCommand(target, target.Binary, cliArgs, localDir)
+	spec, err := BuildWarmupCommand(target, target.Binary, cliArgs, localDir)
+	if err != nil {
+		return WarmupResult{
+			TargetID: target.ID,
+			Provider: config.ProviderAgy,
+			Group:    group,
+			Model:    model,
+			Duration: time.Since(start),
+			Error:    err.Error(),
+		}, fmt.Errorf("agy warmup failed for %s: %w", target.ID, err)
+	}
+
 	stdout, stderr, err := runSpec(ctx, p.Runner, spec)
+	if err != nil && isUnknownFlagError(string(stdout)+"\n"+string(stderr)) {
+		baselineArgs := []string{
+			"--mode", "plan",
+			"-p", prompt,
+			"--output-format", "text",
+			"--print-timeout", timeout.String(),
+		}
+		if model != "" {
+			baselineArgs = append(baselineArgs, "--model", model)
+		}
+		if baselineSpec, buildErr := BuildWarmupCommand(target, target.Binary, baselineArgs, localDir); buildErr == nil {
+			stdout, stderr, err = runSpec(ctx, p.Runner, baselineSpec)
+		}
+	}
 	duration := time.Since(start)
 	res := WarmupResult{
 		TargetID: target.ID,
