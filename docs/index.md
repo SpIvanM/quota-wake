@@ -38,7 +38,7 @@ quota-wake run --dry-run
 ## How It Works
 
 ```mermaid
-flowchart LR
+flowchart TD
     A[Load config.yaml & run.lock] --> B[Next enabled target]
     B --> C{check_interval elapsed?}
     C -- No --> D[Skip: interval]

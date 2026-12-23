@@ -30,7 +30,13 @@
 ### Выполнение прогрева
 
 - Выбирает модель из группы со 100% остатком квоты (или использует `targets[].model`, если она закреплена в `config.yaml`).
-- Вызывает минимальный промпт (`agy -p ...`) с настроенным таймаутом (по умолчанию `45s`).
+- Вызывает минимальный защищённый промпт в изолированном пустом временном каталоге (без `AGENTS.md`, `.gemini` и проектных правил):
+
+  ```sh
+  agy -p "<prompt>" --output-format text --print-timeout 45s --mode plan --disable-slash-commands --sandbox [--model <model>]
+  ```
+
+- `--mode plan` запускает режим планирования (только чтение), `--disable-slash-commands` отключает расширение slash-команд и скиллов в print-режиме, а `--sandbox` включает ограничения песочницы терминала.
 - Никогда не логирует токены аутентификации или сырые заголовки.
 
 ---
@@ -57,24 +63,29 @@
 
 ### Выполнение прогрева
 
-- Запускает минимальный эфемерный вызов:
+- Запускает минимальный защищённый эфемерный вызов в изолированном пустом временном каталоге (без `AGENTS.md`, проектного конфига `.codex` и правил):
 
   ```sh
-  codex exec --ephemeral --skip-git-repo-check "<prompt>"
+  codex exec -s read-only --ephemeral --skip-git-repo-check \
+    --ignore-user-config --ignore-rules --no-subagents \
+    --disable shell_tool --disable apps --disable plugins \
+    --disable hooks --disable multi_agent \
+    -C <empty-temp-dir> "<prompt>"
   ```
 
+- `-s read-only` включает песочницу только для чтения, `--ignore-user-config` пропускает `$CODEX_HOME/config.toml` (авторизация при этом остаётся из `CODEX_HOME`), `--ignore-rules` отключает политики `.rules`, `--no-subagents` отключает инструменты субагентов, а `--disable` выключает `shell_tool`, `apps`, `plugins`, `hooks` и `multi_agent`.
 - Ограничен параметром `warmup.timeout` (по умолчанию `45s`).
 
 ---
 
 ## Среды выполнения (`env`)
 
-| Значение `env` | Как выполняются команды | Типичный сценарий |
-| :--- | :--- | :--- |
-| `local` | Прямой запуск от текущего пользователя | Стандартная однопользовательская установка |
-| `sudo` | `sudo -n -u <user> ...` | Вторичные аккаунты Linux/WSL |
-| `wsl` | `wsl.exe -d <distro> -u <user> ...` | Нативная Windows вызывает CLI внутри WSL |
-| `windows` | Interop-запуск `.exe`/`.cmd` | WSL вызывает CLI на стороне Windows |
+| Значение `env` | Как выполняются команды | Рабочий каталог прогрева | Типичный сценарий |
+| :--- | :--- | :--- | :--- |
+| `local` | Прямой запуск от текущего пользователя | Пустой `os.MkdirTemp("", "quota-wake-warmup-*")` (удаляется при выходе) | Стандартная однопользовательская установка |
+| `sudo` | `sudo -n -u <user> ...` | Новый `mktemp -d /tmp/quota-wake-warmup.XXXXXX` внутри обёртки `sh -c` (удаляется по `trap`) | Вторичные аккаунты Linux/WSL |
+| `wsl` | `wsl.exe -d <distro> -u <user> ...` | Новый `mktemp -d /tmp/quota-wake-warmup.XXXXXX` внутри обёртки `sh -c` (удаляется по `trap`) | Нативная Windows вызывает CLI внутри WSL |
+| `windows` | Interop-запуск `.exe`/`.cmd` | Пустой `os.MkdirTemp` на нативной Windows или `cd /d %TEMP%` через `cmd.exe /c` из WSL | WSL вызывает CLI на стороне Windows |
 
 ---
 

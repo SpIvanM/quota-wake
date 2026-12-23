@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -22,8 +23,17 @@ import (
 // DefaultCodexUsageURL is the ChatGPT backend endpoint for Codex quota usage.
 const DefaultCodexUsageURL = "https://chatgpt.com/backend-api/wham/usage"
 
+// codexDisabledFeatures lists verified built-in Codex features disabled during warmup.
+var codexDisabledFeatures = []string{
+	"shell_tool",
+	"apps",
+	"plugins",
+	"hooks",
+	"multi_agent",
+}
+
 // CodexProvider checks OpenAI Codex quota via wham/usage (with session JSONL fallback)
-// and triggers minimal warmups via `codex exec --ephemeral --skip-git-repo-check`.
+// and triggers minimal hardened warmups via `codex exec` in an empty temp dir.
 type CodexProvider struct {
 	Runner        CmdRunner
 	HTTPClient    *http.Client
@@ -109,7 +119,7 @@ func (p *CodexProvider) CheckQuota(ctx context.Context, target config.TargetConf
 	}, fmt.Errorf("codex usage failed for %s: %s", target.ID, safeErr)
 }
 
-// Warmup runs `codex exec --ephemeral --skip-git-repo-check <prompt>`.
+// Warmup runs a minimal hardened `codex exec` invocation inside an empty temp dir.
 func (p *CodexProvider) Warmup(ctx context.Context, target config.TargetConfig, group string, prompt string) (WarmupResult, error) {
 	start := time.Now()
 	binary := target.Binary
@@ -117,8 +127,46 @@ func (p *CodexProvider) Warmup(ctx context.Context, target config.TargetConfig, 
 		binary = "codex"
 	}
 
-	cliArgs := []string{"exec", "--ephemeral", "--skip-git-repo-check", prompt}
-	name, args, env := BuildCommand(target, binary, cliArgs)
+	localDir, cleanup, err := createLocalWarmupDir(target)
+	if err != nil {
+		return WarmupResult{
+			TargetID: target.ID,
+			Provider: config.ProviderCodex,
+			Group:    group,
+			Duration: time.Since(start),
+			Error:    err.Error(),
+		}, fmt.Errorf("codex warmup failed for %s: %w", target.ID, err)
+	}
+	defer cleanup()
+
+	codexCD := codexWorkingDir(target, localDir)
+	cliArgs := []string{
+		"exec",
+		"-s", "read-only",
+		"--ephemeral",
+		"--skip-git-repo-check",
+		"--ignore-user-config",
+		"--ignore-rules",
+		"--no-subagents",
+	}
+	for _, feat := range codexDisabledFeatures {
+		cliArgs = append(cliArgs, "--disable", feat)
+	}
+	if codexCD != "" {
+		cliArgs = append(cliArgs, "-C", codexCD)
+	}
+	cliArgs = append(cliArgs, prompt)
+
+	spec, err := BuildWarmupCommand(target, binary, cliArgs, localDir)
+	if err != nil {
+		return WarmupResult{
+			TargetID: target.ID,
+			Provider: config.ProviderCodex,
+			Group:    group,
+			Duration: time.Since(start),
+			Error:    err.Error(),
+		}, fmt.Errorf("codex warmup failed for %s: %w", target.ID, err)
+	}
 
 	runCtx := ctx
 	var cancel context.CancelFunc
@@ -127,7 +175,22 @@ func (p *CodexProvider) Warmup(ctx context.Context, target config.TargetConfig, 
 		defer cancel()
 	}
 
-	stdout, stderr, err := p.Runner.Run(runCtx, name, args, env)
+	stdout, stderr, err := runSpec(runCtx, p.Runner, spec)
+	if err != nil && isUnknownFlagError(string(stdout)+"\n"+string(stderr)) {
+		baselineArgs := []string{
+			"exec",
+			"-s", "read-only",
+			"--ephemeral",
+			"--skip-git-repo-check",
+		}
+		if codexCD != "" {
+			baselineArgs = append(baselineArgs, "-C", codexCD)
+		}
+		baselineArgs = append(baselineArgs, prompt)
+		if baselineSpec, buildErr := BuildWarmupCommand(target, binary, baselineArgs, localDir); buildErr == nil {
+			stdout, stderr, err = runSpec(runCtx, p.Runner, baselineSpec)
+		}
+	}
 	duration := time.Since(start)
 	res := WarmupResult{
 		TargetID: target.ID,
@@ -146,6 +209,20 @@ func (p *CodexProvider) Warmup(ctx context.Context, target config.TargetConfig, 
 	}
 	res.Success = true
 	return res, nil
+}
+
+func codexWorkingDir(target config.TargetConfig, localDir string) string {
+	switch target.Env {
+	case config.EnvSudo, config.EnvWSL:
+		return "."
+	case config.EnvWindows:
+		if runtime.GOOS != "windows" {
+			return toWindowsPath(localDir)
+		}
+		return localDir
+	default:
+		return localDir
+	}
 }
 
 func (p *CodexProvider) resolveHome(target config.TargetConfig) string {

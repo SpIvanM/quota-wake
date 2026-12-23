@@ -148,7 +148,7 @@ func (p *AgyProvider) CheckQuota(ctx context.Context, target config.TargetConfig
 	}, nil
 }
 
-// Warmup runs a minimal single-turn `agy -p <prompt>` invocation for target/group.
+// Warmup runs a minimal single-turn hardened `agy -p <prompt>` invocation inside an empty temp dir.
 func (p *AgyProvider) Warmup(ctx context.Context, target config.TargetConfig, group string, prompt string) (WarmupResult, error) {
 	start := time.Now()
 	model := strings.TrimSpace(target.Model)
@@ -164,13 +164,54 @@ func (p *AgyProvider) Warmup(ctx context.Context, target config.TargetConfig, gr
 		"-p", prompt,
 		"--output-format", "text",
 		"--print-timeout", timeout.String(),
+		"--mode", "plan",
+		"--disable-slash-commands",
+		"--sandbox",
 	}
 	if model != "" {
 		cliArgs = append(cliArgs, "--model", model)
 	}
 
-	name, args, env := BuildCommand(target, target.Binary, cliArgs)
-	stdout, stderr, err := p.Runner.Run(ctx, name, args, env)
+	localDir, cleanup, err := createLocalWarmupDir(target)
+	if err != nil {
+		return WarmupResult{
+			TargetID: target.ID,
+			Provider: config.ProviderAgy,
+			Group:    group,
+			Model:    model,
+			Duration: time.Since(start),
+			Error:    err.Error(),
+		}, fmt.Errorf("agy warmup failed for %s: %w", target.ID, err)
+	}
+	defer cleanup()
+
+	spec, err := BuildWarmupCommand(target, target.Binary, cliArgs, localDir)
+	if err != nil {
+		return WarmupResult{
+			TargetID: target.ID,
+			Provider: config.ProviderAgy,
+			Group:    group,
+			Model:    model,
+			Duration: time.Since(start),
+			Error:    err.Error(),
+		}, fmt.Errorf("agy warmup failed for %s: %w", target.ID, err)
+	}
+
+	stdout, stderr, err := runSpec(ctx, p.Runner, spec)
+	if err != nil && isUnknownFlagError(string(stdout)+"\n"+string(stderr)) {
+		baselineArgs := []string{
+			"--mode", "plan",
+			"-p", prompt,
+			"--output-format", "text",
+			"--print-timeout", timeout.String(),
+		}
+		if model != "" {
+			baselineArgs = append(baselineArgs, "--model", model)
+		}
+		if baselineSpec, buildErr := BuildWarmupCommand(target, target.Binary, baselineArgs, localDir); buildErr == nil {
+			stdout, stderr, err = runSpec(ctx, p.Runner, baselineSpec)
+		}
+	}
 	duration := time.Since(start)
 	res := WarmupResult{
 		TargetID: target.ID,

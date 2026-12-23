@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -205,8 +206,192 @@ func TestCodexWarmupCommand(t *testing.T) {
 	if len(mr.calls) != 1 {
 		t.Fatalf("expected 1 call, got %d", len(mr.calls))
 	}
-	wantArgs := []string{"exec", "--ephemeral", "--skip-git-repo-check", config.DefaultPrompt}
-	if strings.Join(mr.calls[0].args, "|") != strings.Join(wantArgs, "|") {
-		t.Fatalf("got args %v, want %v", mr.calls[0].args, wantArgs)
+	call := mr.calls[0]
+	if call.dir == "" {
+		t.Fatal("expected non-empty temp Dir for local codex warmup")
+	}
+	tempRoot := filepath.Clean(os.TempDir())
+	if !strings.HasPrefix(filepath.Clean(call.dir), tempRoot) {
+		t.Fatalf("warmup Dir %q is not under os.TempDir() %q", call.dir, tempRoot)
+	}
+	if _, err := os.Stat(call.dir); !os.IsNotExist(err) {
+		t.Fatalf("expected warmup temp Dir %q to be cleaned up, stat err=%v", call.dir, err)
+	}
+
+	wantArgs := []string{
+		"exec",
+		"-s", "read-only",
+		"--ephemeral",
+		"--skip-git-repo-check",
+		"--ignore-user-config",
+		"--ignore-rules",
+		"--no-subagents",
+		"--disable", "shell_tool",
+		"--disable", "apps",
+		"--disable", "plugins",
+		"--disable", "hooks",
+		"--disable", "multi_agent",
+		"-C", call.dir,
+		config.DefaultPrompt,
+	}
+	if strings.Join(call.args, "|") != strings.Join(wantArgs, "|") {
+		t.Fatalf("got args %v, want %v", call.args, wantArgs)
+	}
+}
+
+func TestCodexWarmupSudoUsesTempDirWrapper(t *testing.T) {
+	mr := &mockRunner{
+		handler: func(_ string, _ []string, _ []string) ([]byte, []byte, error) {
+			return []byte("Hello!"), nil, nil
+		},
+	}
+	p := NewCodexProvider(mr, 45*time.Second)
+	res, err := p.Warmup(context.Background(), config.TargetConfig{
+		ID:       "codex-h",
+		Provider: config.ProviderCodex,
+		Env:      config.EnvSudo,
+		User:     "h",
+		Binary:   "codex",
+	}, "weekly", config.DefaultPrompt)
+	if err != nil {
+		t.Fatalf("Warmup: %v", err)
+	}
+	if !res.Success {
+		t.Fatalf("expected success, got %+v", res)
+	}
+	call := mr.calls[0]
+	if call.name != "sudo" {
+		t.Fatalf("expected sudo, got %q", call.name)
+	}
+	joined := strings.Join(call.args, " ")
+	for _, want := range []string{
+		"sh -c",
+		"mktemp -d",
+		`cd "$d"`,
+		"exec -s read-only --ephemeral --skip-git-repo-check --ignore-user-config --ignore-rules --no-subagents",
+		"--disable shell_tool",
+		"--disable apps",
+		"--disable plugins",
+		"--disable hooks",
+		"--disable multi_agent",
+		"-C .",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("expected %q in args %q", want, joined)
+		}
+	}
+}
+
+func TestCodexWarmupWindowsExeAndPathWithSpaces(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("WSL->Windows interop path translation test")
+	}
+
+	spaceTempBase := filepath.Join(t.TempDir(), "Alice Smith", "AppData", "Local", "Temp")
+	if err := os.MkdirAll(spaceTempBase, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	prev := windowsTempBaseFunc
+	windowsTempBaseFunc = func(_ string) string { return spaceTempBase }
+	t.Cleanup(func() { windowsTempBaseFunc = prev })
+
+	mr := &mockRunner{
+		handler: func(_ string, _ []string, _ []string) ([]byte, []byte, error) {
+			return []byte("Hello!"), nil, nil
+		},
+	}
+	p := NewCodexProvider(mr, 45*time.Second)
+	bin := "/mnt/c/Users/Alice Smith/AppData/Local/Programs/codex.exe"
+	res, err := p.Warmup(context.Background(), config.TargetConfig{
+		ID:       "codex-win",
+		Provider: config.ProviderCodex,
+		Env:      config.EnvWindows,
+		Binary:   bin,
+	}, "weekly", config.DefaultPrompt)
+	if err != nil {
+		t.Fatalf("Warmup: %v", err)
+	}
+	if !res.Success {
+		t.Fatalf("expected success, got %+v", res)
+	}
+	call := mr.calls[0]
+	if call.name != bin {
+		t.Fatalf("expected direct .exe call %q, got %q", bin, call.name)
+	}
+	if !strings.HasPrefix(call.dir, spaceTempBase) {
+		t.Fatalf("expected Dir under %q, got %q", spaceTempBase, call.dir)
+	}
+	if _, err := os.Stat(call.dir); !os.IsNotExist(err) {
+		t.Fatalf("expected warmup temp Dir %q to be cleaned up, stat err=%v", call.dir, err)
+	}
+	joined := strings.Join(call.args, " ")
+	if strings.Contains(joined, "%TEMP%") || strings.Contains(joined, "cd /d") || strings.Contains(joined, "&&") {
+		t.Fatalf("unexpected shell chaining in args: %q", joined)
+	}
+
+	// Verify WSL->Windows translation preserves spaces verbatim for -C.
+	wslSpacePath := "/mnt/c/Users/Alice Smith/AppData/Local/Temp/quota-wake-warmup-999"
+	gotCD := codexWorkingDir(config.TargetConfig{Env: config.EnvWindows}, wslSpacePath)
+	wantCD := `C:\Users\Alice Smith\AppData\Local\Temp\quota-wake-warmup-999`
+	if gotCD != wantCD {
+		t.Fatalf("codexWorkingDir = %q, want %q", gotCD, wantCD)
+	}
+}
+
+func TestCodexWarmupFallbackOnUnexpectedArgument(t *testing.T) {
+	attempts := 0
+	mr := &mockRunner{
+		handler: func(_ string, _ []string, _ []string) ([]byte, []byte, error) {
+			attempts++
+			if attempts == 1 {
+				return nil, []byte("error: unexpected argument '--ignore-user-config' found"), os.ErrInvalid
+			}
+			return []byte("Hello!"), nil, nil
+		},
+	}
+	p := NewCodexProvider(mr, 45*time.Second)
+	res, err := p.Warmup(context.Background(), config.TargetConfig{
+		ID:       "codex-old",
+		Provider: config.ProviderCodex,
+		Env:      config.EnvLocal,
+		Binary:   "codex",
+	}, "weekly", config.DefaultPrompt)
+	if err != nil {
+		t.Fatalf("expected fallback success, got %v", err)
+	}
+	if !res.Success || attempts != 2 || len(mr.calls) != 2 {
+		t.Fatalf("expected 2 attempts and success, got attempts=%d res=%+v", attempts, res)
+	}
+	wantFallback := []string{
+		"exec",
+		"-s", "read-only",
+		"--ephemeral",
+		"--skip-git-repo-check",
+		"-C", mr.calls[1].dir,
+		config.DefaultPrompt,
+	}
+	if strings.Join(mr.calls[1].args, "|") != strings.Join(wantFallback, "|") {
+		t.Fatalf("fallback args = %v, want %v", mr.calls[1].args, wantFallback)
+	}
+}
+
+func TestCodexWarmupCmdRejectsMetacharactersWithoutExec(t *testing.T) {
+	mr := &mockRunner{
+		handler: func(_ string, _ []string, _ []string) ([]byte, []byte, error) {
+			return []byte("should not run"), nil, nil
+		},
+	}
+	p := NewCodexProvider(mr, 45*time.Second)
+	_, err := p.Warmup(context.Background(), config.TargetConfig{
+		ID:       "codex-cmd",
+		Provider: config.ProviderCodex,
+		Env:      config.EnvWindows,
+		Binary:   "/mnt/c/tools/codex.cmd",
+	}, "weekly", "hello & whoami")
+	if err == nil {
+		t.Fatal("expected error rejecting cmd metacharacter, got nil")
+	}
+	if len(mr.calls) != 0 {
+		t.Fatalf("expected 0 runner calls on rejected metacharacter, got %d", len(mr.calls))
 	}
 }
