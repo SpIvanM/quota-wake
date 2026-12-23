@@ -38,7 +38,7 @@ quota-wake run --dry-run
 ## Как это работает
 
 ```mermaid
-flowchart LR
+flowchart TD
     A[Загрузка config.yaml и run.lock] --> B[Следующий включённый target]
     B --> C{check_interval истёк?}
     C -- Нет --> D[Пропуск: interval]

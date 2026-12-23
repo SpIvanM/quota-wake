@@ -205,8 +205,78 @@ func TestCodexWarmupCommand(t *testing.T) {
 	if len(mr.calls) != 1 {
 		t.Fatalf("expected 1 call, got %d", len(mr.calls))
 	}
-	wantArgs := []string{"exec", "--ephemeral", "--skip-git-repo-check", config.DefaultPrompt}
-	if strings.Join(mr.calls[0].args, "|") != strings.Join(wantArgs, "|") {
-		t.Fatalf("got args %v, want %v", mr.calls[0].args, wantArgs)
+	call := mr.calls[0]
+	if call.dir == "" {
+		t.Fatal("expected non-empty temp Dir for local codex warmup")
+	}
+	tempRoot := filepath.Clean(os.TempDir())
+	if !strings.HasPrefix(filepath.Clean(call.dir), tempRoot) {
+		t.Fatalf("warmup Dir %q is not under os.TempDir() %q", call.dir, tempRoot)
+	}
+	if _, err := os.Stat(call.dir); !os.IsNotExist(err) {
+		t.Fatalf("expected warmup temp Dir %q to be cleaned up, stat err=%v", call.dir, err)
+	}
+
+	wantArgs := []string{
+		"exec",
+		"-s", "read-only",
+		"--ephemeral",
+		"--skip-git-repo-check",
+		"--ignore-user-config",
+		"--ignore-rules",
+		"--no-subagents",
+		"--disable", "shell_tool",
+		"--disable", "apps",
+		"--disable", "plugins",
+		"--disable", "hooks",
+		"--disable", "multi_agent",
+		"-C", call.dir,
+		config.DefaultPrompt,
+	}
+	if strings.Join(call.args, "|") != strings.Join(wantArgs, "|") {
+		t.Fatalf("got args %v, want %v", call.args, wantArgs)
+	}
+}
+
+func TestCodexWarmupSudoUsesTempDirWrapper(t *testing.T) {
+	mr := &mockRunner{
+		handler: func(_ string, _ []string, _ []string) ([]byte, []byte, error) {
+			return []byte("Hello!"), nil, nil
+		},
+	}
+	p := NewCodexProvider(mr, 45*time.Second)
+	res, err := p.Warmup(context.Background(), config.TargetConfig{
+		ID:       "codex-h",
+		Provider: config.ProviderCodex,
+		Env:      config.EnvSudo,
+		User:     "h",
+		Binary:   "codex",
+	}, "weekly", config.DefaultPrompt)
+	if err != nil {
+		t.Fatalf("Warmup: %v", err)
+	}
+	if !res.Success {
+		t.Fatalf("expected success, got %+v", res)
+	}
+	call := mr.calls[0]
+	if call.name != "sudo" {
+		t.Fatalf("expected sudo, got %q", call.name)
+	}
+	joined := strings.Join(call.args, " ")
+	for _, want := range []string{
+		"sh -c",
+		"mktemp -d",
+		`cd "$d"`,
+		"exec -s read-only --ephemeral --skip-git-repo-check --ignore-user-config --ignore-rules --no-subagents",
+		"--disable shell_tool",
+		"--disable apps",
+		"--disable plugins",
+		"--disable hooks",
+		"--disable multi_agent",
+		"-C .",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("expected %q in args %q", want, joined)
+		}
 	}
 }

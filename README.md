@@ -42,7 +42,7 @@ Both installers download the static release binary, verify its SHA-256 checksum,
 ## How It Works
 
 ```mermaid
-flowchart LR
+flowchart TD
     A[Load config.yaml & acquire run.lock] --> B[Next enabled target]
     B --> C{check_interval elapsed?}
     C -- No --> D[Skip: interval]
@@ -73,8 +73,8 @@ flowchart LR
 
 | Provider | Discovery & Environments | Quota Check | Warmup Invocation |
 | :--- | :--- | :--- | :--- |
-| **`agy`** (Antigravity CLI) | `agy`, `agy-0..9`, multi-user Linux/WSL (`sudo -n -u`), WSL↔Windows bridge | `agy usage --json` per quota group | Minimal `agy -p` on a model in the 100% group |
-| **`codex`** (OpenAI Codex CLI) | Local `codex`, multi-user Linux/WSL, Windows/WSL bridge | `wham/usage` endpoint (via `auth.json`) with latest session JSONL fallback | `codex exec --ephemeral --skip-git-repo-check` |
+| **`agy`** (Antigravity CLI) | `agy`, `agy-0..9`, multi-user Linux/WSL (`sudo -n -u`), WSL↔Windows bridge | `agy usage --json` per quota group | Hardened `agy -p --mode plan --disable-slash-commands --sandbox` in an empty temp dir |
+| **`codex`** (OpenAI Codex CLI) | Local `codex`, multi-user Linux/WSL, Windows/WSL bridge | `wham/usage` endpoint (via `auth.json`) with latest session JSONL fallback | Hardened `codex exec -s read-only --ephemeral --skip-git-repo-check --ignore-user-config --ignore-rules --no-subagents --disable ... -C <tmp>` |
 
 ## Configuration
 

@@ -30,7 +30,13 @@ Duplicate targets resolving to the same underlying account/binary environment ar
 ### Warmup Execution
 
 - Selects a model from the 100% quota group (or uses `targets[].model` if pinned in `config.yaml`).
-- Invokes a minimal prompt (`agy -p ...`) with the configured timeout (default `45s`).
+- Invokes a minimal hardened prompt in an isolated empty temporary directory (no `AGENTS.md`, `.gemini`, or project rules):
+
+  ```sh
+  agy -p "<prompt>" --output-format text --print-timeout 45s --mode plan --disable-slash-commands --sandbox [--model <model>]
+  ```
+
+- `--mode plan` runs read-only planning mode, `--disable-slash-commands` disables slash command and skill expansion in print mode, and `--sandbox` enables terminal sandbox restrictions.
 - Never logs authentication tokens or raw headers.
 
 ---
@@ -57,24 +63,29 @@ The scanner detects:
 
 ### Warmup Execution
 
-- Runs a minimal ephemeral invocation:
+- Runs a minimal hardened ephemeral invocation in an isolated empty temporary directory (no `AGENTS.md`, `.codex` project config, or rules):
 
   ```sh
-  codex exec --ephemeral --skip-git-repo-check "<prompt>"
+  codex exec -s read-only --ephemeral --skip-git-repo-check \
+    --ignore-user-config --ignore-rules --no-subagents \
+    --disable shell_tool --disable apps --disable plugins \
+    --disable hooks --disable multi_agent \
+    -C <empty-temp-dir> "<prompt>"
   ```
 
+- `-s read-only` enforces the read-only sandbox, `--ignore-user-config` skips `$CODEX_HOME/config.toml` (while keeping auth from `CODEX_HOME`), `--ignore-rules` skips `.rules` exec policies, `--no-subagents` disables subagent tools, and `--disable` turns off `shell_tool`, `apps`, `plugins`, `hooks`, and `multi_agent`.
 - Bounded by `warmup.timeout` (default `45s`).
 
 ---
 
 ## Execution Environments (`env`)
 
-| `env` Value | How Commands Run | Typical Use Case |
-| :--- | :--- | :--- |
-| `local` | Direct OS exec as current user | Default single-user setup |
-| `sudo` | `sudo -n -u <user> ...` | Secondary Linux/WSL accounts |
-| `wsl` | `wsl.exe -d <distro> -u <user> ...` | Native Windows calling WSL CLIs |
-| `windows` | Interop execution of `.exe`/`.cmd` | WSL calling Windows CLIs |
+| `env` Value | How Commands Run | Warmup Working Directory | Typical Use Case |
+| :--- | :--- | :--- | :--- |
+| `local` | Direct OS exec as current user | Empty `os.MkdirTemp("", "quota-wake-warmup-*")` (removed on exit) | Default single-user setup |
+| `sudo` | `sudo -n -u <user> ...` | Fresh `mktemp -d /tmp/quota-wake-warmup.XXXXXX` inside `sh -c` wrapper (removed via `trap`) | Secondary Linux/WSL accounts |
+| `wsl` | `wsl.exe -d <distro> -u <user> ...` | Fresh `mktemp -d /tmp/quota-wake-warmup.XXXXXX` inside `sh -c` wrapper (removed via `trap`) | Native Windows calling WSL CLIs |
+| `windows` | Interop execution of `.exe`/`.cmd` | Empty `os.MkdirTemp` on native Windows, or `cd /d %TEMP%` via `cmd.exe /c` from WSL | WSL calling Windows CLIs |
 
 ---
 

@@ -42,7 +42,7 @@ irm https://raw.githubusercontent.com/SpIvanM/quota-wake/main/scripts/install.ps
 ## Как это работает
 
 ```mermaid
-flowchart LR
+flowchart TD
     A[Загрузка config.yaml и run.lock] --> B[Следующий включённый target]
     B --> C{check_interval истёк?}
     C -- Нет --> D[Пропуск: interval]
@@ -73,8 +73,8 @@ flowchart LR
 
 | Провайдер | Обнаружение и окружения | Проверка квоты | Вызов прогрева |
 | :--- | :--- | :--- | :--- |
-| **`agy`** (Antigravity CLI) | `agy`, `agy-0..9`, многопользовательский Linux/WSL (`sudo -n -u`), мост WSL↔Windows | `agy usage --json` по группам квот | Минимальный `agy -p` на модели из группы со 100% остатком |
-| **`codex`** (OpenAI Codex CLI) | Локальный `codex`, многопользовательский Linux/WSL, мост Windows/WSL | Эндпоинт `wham/usage` (через `auth.json`) с резервным чтением последнего JSONL сессии | `codex exec --ephemeral --skip-git-repo-check` |
+| **`agy`** (Antigravity CLI) | `agy`, `agy-0..9`, многопользовательский Linux/WSL (`sudo -n -u`), мост WSL↔Windows | `agy usage --json` по группам квот | Защищённый `agy -p --mode plan --disable-slash-commands --sandbox` в пустом временном каталоге |
+| **`codex`** (OpenAI Codex CLI) | Локальный `codex`, многопользовательский Linux/WSL, мост Windows/WSL | Эндпоинт `wham/usage` (через `auth.json`) с резервным чтением последнего JSONL сессии | Защищённый `codex exec -s read-only --ephemeral --skip-git-repo-check --ignore-user-config --ignore-rules --no-subagents --disable ... -C <tmp>` |
 
 ## Конфигурация
 

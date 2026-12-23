@@ -3,6 +3,8 @@ package provider
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +16,7 @@ type recordedCall struct {
 	name string
 	args []string
 	env  []string
+	dir  string
 }
 
 type mockRunner struct {
@@ -28,6 +31,16 @@ func (m *mockRunner) Run(_ context.Context, name string, args []string, env []st
 		env:  append([]string(nil), env...),
 	})
 	return m.handler(name, args, env)
+}
+
+func (m *mockRunner) RunSpec(_ context.Context, spec CmdSpec) ([]byte, []byte, error) {
+	m.calls = append(m.calls, recordedCall{
+		name: spec.Name,
+		args: append([]string(nil), spec.Args...),
+		env:  append([]string(nil), spec.Env...),
+		dir:  spec.Dir,
+	})
+	return m.handler(spec.Name, spec.Args, spec.Env)
 }
 
 func TestAgyCheckQuotaCases(t *testing.T) {
@@ -260,7 +273,66 @@ func TestAgyWarmupModelSelectionAndSudoEnv(t *testing.T) {
 		t.Fatalf("expected sudo wrapper, got %q", last.name)
 	}
 	joined := strings.Join(last.args, " ")
-	for _, want := range []string{"-n -u h --", "-p", "--output-format text", "--print-timeout 45s", "--model claude-sonnet-5-5-low"} {
+	for _, want := range []string{
+		"-n -u h --",
+		"sh -c",
+		"mktemp -d",
+		`cd "$d"`,
+		"-p",
+		"--output-format text",
+		"--print-timeout 45s",
+		"--mode plan",
+		"--disable-slash-commands",
+		"--sandbox",
+		"--model claude-sonnet-5-5-low",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("expected %q in args %q", want, joined)
+		}
+	}
+}
+
+func TestAgyWarmupLocalUsesEmptyTempDir(t *testing.T) {
+	var seenDir string
+	mr := &mockRunner{
+		handler: func(_ string, _ []string, _ []string) ([]byte, []byte, error) {
+			return []byte("Hello!"), nil, nil
+		},
+	}
+	p := NewAgyProvider(mr, 45*time.Second)
+	target := config.TargetConfig{
+		ID:       "agy-local",
+		Provider: config.ProviderAgy,
+		Env:      config.EnvLocal,
+		Binary:   "agy",
+		Model:    "gemini-4-neon-low",
+	}
+
+	res, err := p.Warmup(context.Background(), target, "", config.DefaultPrompt)
+	if err != nil {
+		t.Fatalf("Warmup: %v", err)
+	}
+	if !res.Success {
+		t.Fatalf("expected success, got %+v", res)
+	}
+	if len(mr.calls) != 1 {
+		t.Fatalf("expected 1 call, got %d", len(mr.calls))
+	}
+	last := mr.calls[0]
+	seenDir = last.dir
+	if seenDir == "" {
+		t.Fatal("expected non-empty temp Dir for local warmup")
+	}
+	tempRoot := filepath.Clean(os.TempDir())
+	if !strings.HasPrefix(filepath.Clean(seenDir), tempRoot) {
+		t.Fatalf("warmup Dir %q is not under os.TempDir() %q", seenDir, tempRoot)
+	}
+	if _, err := os.Stat(seenDir); !os.IsNotExist(err) {
+		t.Fatalf("expected warmup temp Dir %q to be cleaned up, stat err=%v", seenDir, err)
+	}
+
+	joined := strings.Join(last.args, " ")
+	for _, want := range []string{"-p", "--output-format text", "--mode plan", "--disable-slash-commands", "--sandbox", "--model gemini-4-neon-low"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("expected %q in args %q", want, joined)
 		}
