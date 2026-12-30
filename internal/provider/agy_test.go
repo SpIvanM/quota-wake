@@ -72,15 +72,27 @@ func TestAgyCheckQuotaCases(t *testing.T) {
 			wantAuth:       true,
 		},
 		{
-			name: "99.9 percent threshold triggers warmup",
+			name: "99.999 percent threshold triggers warmup",
 			payload: `{
 				"groups": [{
 					"name": "G",
-					"buckets": [{"id": "w", "window": "weekly", "remaining_fraction": 0.999}]
+					"buckets": [{"id": "w", "window": "weekly", "remaining_fraction": 0.99999}]
 				}]
 			}`,
 			wantWarmup:     true,
 			wantGroupNeeds: []bool{true},
+			wantAuth:       true,
+		},
+		{
+			name: "99.959 percent after cheap warmup does NOT trigger warmup",
+			payload: `{
+				"groups": [{
+					"name": "G",
+					"buckets": [{"id": "w", "window": "weekly", "remaining_fraction": 0.99959}]
+				}]
+			}`,
+			wantWarmup:     false,
+			wantGroupNeeds: []bool{false},
 			wantAuth:       true,
 		},
 		{

@@ -22,10 +22,10 @@ Duplicate targets resolving to the same underlying account/binary environment ar
 - A bucket qualifies for warmup **only** when:
 
   ```text
-  !disabled && remaining_fraction >= 0.999
+  !disabled && remaining_fraction >= 0.99999
   ```
 
-- If a bucket is disabled or below 99.9% remaining, it is marked as already active and skipped.
+- If a bucket is disabled or below 99.999% remaining, it is marked as already active and skipped.
 
 ### Warmup Execution
 

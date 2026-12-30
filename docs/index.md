@@ -63,7 +63,7 @@ flowchart TD
 !!! info "Strict 100%-only invariant"
     An LLM warmup call is **never** sent unless a quota bucket/window is strictly untouched:
 
-    - **`agy`:** `!disabled && remaining_fraction >= 0.999`
+    - **`agy`:** `!disabled && remaining_fraction >= 0.99999`
     - **`codex`:** `used_percent == 0`
 
     Any window below 100% is skipped immediately with `already_active`.

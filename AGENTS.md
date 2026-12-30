@@ -19,7 +19,7 @@ golangci-lint run
 - `internal/runner/` — Sequential execution, lockfile, `state.json`, interval skip, error isolation, table/JSON rendering.
 
 ## Non-Negotiable Invariants
-1. **100%-only warmup:** Never invoke an LLM unless `!disabled && remaining_fraction >= 0.999` (`agy`) or `used_percent == 0` (`codex`).
+1. **100%-only warmup:** Never invoke an LLM unless `!disabled && remaining_fraction >= 0.99999` (`agy`) or `used_percent == 0` (`codex`).
 2. **Sequential execution:** Run targets one at a time; an error on one target never aborts the remaining targets.
 3. **Secret hygiene:** Never log, print, or serialize tokens from `auth.json` or OAuth headers.
 4. **No CGO / zero runtime deps:** Keep builds static with `CGO_ENABLED=0`.

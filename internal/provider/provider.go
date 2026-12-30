@@ -10,7 +10,7 @@ import (
 )
 
 // AgyFullQuotaThreshold enforces the strict 100% remaining rule for agy buckets.
-const AgyFullQuotaThreshold = 0.999
+const AgyFullQuotaThreshold = 0.99999
 
 // GroupStatus represents the quota state of a single provider quota group/window.
 type GroupStatus struct {

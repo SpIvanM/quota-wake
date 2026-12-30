@@ -63,7 +63,7 @@ flowchart TD
 !!! info "Инвариант строго 100%"
     Вызов прогрева LLM **никогда** не отправляется, если корзина/окно квоты уже затронуто:
 
-    - **`agy`:** `!disabled && remaining_fraction >= 0.999`
+    - **`agy`:** `!disabled && remaining_fraction >= 0.99999`
     - **`codex`:** `used_percent == 0`
 
     Любое окно ниже 100% немедленно пропускается со статусом `already_active`.
